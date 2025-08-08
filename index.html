@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Image Overlay Editor with Bulk ZIP Download</title>
+<style>
+  body {
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    background: #f0f2f5;
+    margin: 0; padding: 20px;
+    display: flex; flex-direction: column; align-items: center;
+  }
+  h1 {
+    margin-bottom: 10px;
+    color: #333;
+  }
+  input[type=file] {
+    margin-bottom: 20px;
+  }
+  #download-all-btn {
+    margin-bottom: 20px;
+    padding: 10px 20px;
+    font-size: 16px;
+    background-color: #27ae60;
+    border: none;
+    color: white;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background-color 0.3s ease;
+  }
+  #download-all-btn:hover {
+    background-color: #1e8449;
+  }
+  #preview-container {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
+    max-width: 1000px;
+    justify-content: center;
+  }
+  .image-editor {
+    background: white;
+    border-radius: 8px;
+    box-shadow: 0 3px 10px rgb(0 0 0 / 0.1);
+    padding: 12px;
+    width: 280px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  canvas {
+    border-radius: 4px;
+    max-width: 100%;
+    height: auto;
+    background: #ddd;
+  }
+  .controls {
+    margin-top: 8px;
+    width: 100%;
+  }
+  .controls label {
+    display: block;
+    font-size: 14px;
+    margin-bottom: 4px;
+    color: #555;
+  }
+  .controls input[type=range],
+  .controls input[type=text] {
+    width: 100%;
+    padding: 6px;
+    font-size: 14px;
+    box-sizing: border-box;
+  }
+  button.download-btn {
+    margin-top: 10px;
+    padding: 8px 14px;
+    font-size: 14px;
+    background-color: #4a90e2;
+    border: none;
+    color: white;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background-color 0.3s ease;
+  }
+  button.download-btn:hover {
+    background-color: #357ABD;
+  }
+</style>
+</head>
+<body>
+
+<h1>Image Overlay Editor</h1>
+<input type="file" id="file-input" multiple accept="image/*" />
+<button id="download-all-btn" disabled>Download All as ZIP</button>
+
+<div id="preview-container"></div>
+
+<!-- JSZip & FileSaver CDN -->
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/file-saver@2.0.5/dist/FileSaver.min.js"></script>
+
+<script>
+  const overlayUrl = 'https://cdn.glitch.global/1811fd68-6a39-41b9-a4b9-c874ddcae6bb/overlay.png?v=1747427417119';
+
+  const fileInput = document.getElementById('file-input');
+  const previewContainer = document.getElementById('preview-container');
+  const downloadAllBtn = document.getElementById('download-all-btn');
+
+  const overlayImg = new Image();
+  overlayImg.crossOrigin = "anonymous";
+  overlayImg.src = overlayUrl;
+
+  // Hold all canvases & filenames for zip download
+  const imageEditors = [];
+
+  // Enable file input only when overlay is loaded
+  fileInput.disabled = true;
+  overlayImg.onload = () => {
+    fileInput.disabled = false;
+  };
+
+  fileInput.addEventListener('change', () => {
+    previewContainer.innerHTML = '';
+    imageEditors.length = 0; // clear previous editors
+    const files = Array.from(fileInput.files);
+    if(files.length) downloadAllBtn.disabled = false;
+    else downloadAllBtn.disabled = true;
+
+    files.forEach(file => {
+      if (!file.type.startsWith('image/')) return;
+      const reader = new FileReader();
+      reader.onload = e => {
+        createImageEditor(e.target.result, file.name);
+      };
+      reader.readAsDataURL(file);
+    });
+  });
+
+  function createImageEditor(imageSrc, filename) {
+    const container = document.createElement('div');
+    container.className = 'image-editor';
+
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+
+    const controls = document.createElement('div');
+    controls.className = 'controls';
+
+    const brightnessLabel = document.createElement('label');
+    brightnessLabel.textContent = 'Brightness:';
+    const brightnessInput = document.createElement('input');
+    brightnessInput.type = 'range';
+    brightnessInput.min = 0;
+    brightnessInput.max = 200;
+    brightnessInput.value = 100;
+
+    const textLabel = document.createElement('label');
+    textLabel.textContent = 'Add Text:';
+    const textInput = document.createElement('input');
+    textInput.type = 'text';
+    textInput.placeholder = 'Enter text to add';
+
+    const downloadBtn = document.createElement('button');
+    downloadBtn.textContent = 'Download';
+    downloadBtn.className = 'download-btn';
+
+    controls.appendChild(brightnessLabel);
+    controls.appendChild(brightnessInput);
+    controls.appendChild(textLabel);
+    controls.appendChild(textInput);
+
+    container.appendChild(canvas);
+    container.appendChild(controls);
+    container.appendChild(downloadBtn);
+    previewContainer.appendChild(container);
+
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.src = imageSrc;
+
+    img.onload = () => {
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      draw();
+
+      function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.filter = `brightness(${brightnessInput.value}%)`;
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        ctx.filter = 'none';
+        ctx.drawImage(overlayImg, 0, 0, canvas.width, canvas.height);
+
+        if(textInput.value.trim() !== '') {
+          ctx.font = `${Math.floor(canvas.height * 0.05)}px Arial`;
+          ctx.fillStyle = 'white';
+          ctx.strokeStyle = 'black';
+          ctx.lineWidth = 3;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'bottom';
+
+          const x = canvas.width / 2;
+          const y = canvas.height * 0.95;
+          ctx.strokeText(textInput.value, x, y);
+          ctx.fillText(textInput.value, x, y);
+        }
+      }
+
+      brightnessInput.addEventListener('input', draw);
+      textInput.addEventListener('input', draw);
+
+      downloadBtn.addEventListener('click', () => {
+        canvas.toBlob(blob => {
+          const link = document.createElement('a');
+          link.download = `edited_${filename}`;
+          link.href = URL.createObjectURL(blob);
+          link.click();
+          URL.revokeObjectURL(link.href);
+        }, 'image/png');
+      });
+
+      // Save canvas & filename for bulk zip
+      imageEditors.push({ canvas, filename });
+    };
+  }
+
+  downloadAllBtn.addEventListener('click', async () => {
+    if(imageEditors.length === 0) {
+      alert('No images to download!');
+      return;
+    }
+
+    const zip = new JSZip();
+
+    for (const { canvas, filename } of imageEditors) {
+      await new Promise(resolve => {
+        canvas.toBlob(blob => {
+          zip.file(`edited_${filename}`, blob);
+          resolve();
+        }, 'image/png');
+      });
+    }
+
+    zip.generateAsync({ type: 'blob' }).then(content => {
+      saveAs(content, 'edited_images.zip');
+    });
+  });
+</script>
+
+</body>
+</html>
